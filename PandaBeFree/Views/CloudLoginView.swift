@@ -36,41 +36,41 @@ private final class CloudLoginModel {
     }
 
     func login() async {
-        await run {
-            let result = try await cloud.login(email: email, password: password)
-            password = ""
+        await run { [self] in
+            let result = try await self.cloud.login(email: self.email, password: self.password)
+            self.password = ""
             switch result {
             case let .authenticated(session):
                 try BambuCloudSessionStore.save(session)
                 self.session = session
-                try await loadPrinters()
-                step = .connected
+                try await self.loadPrinters()
+                self.step = .connected
             case .verificationCodeRequired:
-                try await cloud.requestVerificationCode()
-                step = .verificationCode
+                try await self.cloud.requestVerificationCode()
+                self.step = .verificationCode
             case .twoFactorCodeRequired:
-                step = .twoFactorCode
+                self.step = .twoFactorCode
             }
         }
     }
 
     func submitVerificationCode() async {
-        await run {
-            let session = try await cloud.completeVerificationCode(verificationCode)
+        await run { [self] in
+            let session = try await self.cloud.completeVerificationCode(self.verificationCode)
             try BambuCloudSessionStore.save(session)
             self.session = session
-            try await loadPrinters()
-            step = .connected
+            try await self.loadPrinters()
+            self.step = .connected
         }
     }
 
     func submitTwoFactorCode() async {
-        await run {
-            let session = try await cloud.completeTwoFactorCode(verificationCode)
+        await run { [self] in
+            let session = try await self.cloud.completeTwoFactorCode(self.verificationCode)
             try BambuCloudSessionStore.save(session)
             self.session = session
-            try await loadPrinters()
-            step = .connected
+            try await self.loadPrinters()
+            self.step = .connected
         }
     }
 
