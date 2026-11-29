@@ -35,6 +35,7 @@ final class DashboardViewModel {
     let cameraManager = CameraStreamManager()
 
     var mqttConnectionState: MQTTConnectionState = .disconnected
+    var isUsingCloudTelemetry = false
     var showDisconnectConfirmation = false
     var showStopConfirmation = false
     var showPauseConfirmation = false
@@ -283,11 +284,29 @@ final class DashboardViewModel {
         // Set up stream consumers first so no events are missed
         startStreamsIfNeeded()
 
-        // Then connect
-        mqttService.connect(ip: config.ip, accessCode: config.accessCode, serial: config.serial)
+        // Prefer the authenticated Cloud broker when available. Its reports use
+        // the same schema as LAN MQTT and remain available outside home Wi-Fi.
+        if let session = try? BambuCloudSessionStore.load(),
+           let userID = session.cloudUserID,
+           let printers = try? await BambuCloudService().boundPrinters(for: session)
+        {
+            let cloudPrinter = printers.first(where: { $0.id == config.serial })
+                ?? (printers.count == 1 ? printers.first : nil)
+            if let cloudPrinter {
+                isUsingCloudTelemetry = true
+                appLog(.info, category: logCategory, "Connecting through Bambu Cloud telemetry")
+                mqttService.connectCloud(accessToken: session.token, userID: userID, serial: cloudPrinter.id)
+            } else {
+                isUsingCloudTelemetry = false
+                mqttService.connect(ip: config.ip, accessCode: config.accessCode, serial: config.serial)
+            }
+        } else {
+            isUsingCloudTelemetry = false
+            mqttService.connect(ip: config.ip, accessCode: config.accessCode, serial: config.serial)
+        }
         // Only reconnect camera if not already streaming — avoids killing the
         // shared stream when SwiftUI re-runs .task on tab switches.
-        if !cameraManager.isStreaming {
+        if !isUsingCloudTelemetry, !cameraManager.isStreaming {
             cameraManager.connect(ip: config.ip, accessCode: config.accessCode, printerType: config.printerType)
         }
 

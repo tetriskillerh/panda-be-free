@@ -9,6 +9,7 @@ public final class PandaMQTTService: MQTTServiceProtocol, @unchecked Sendable {
     private var mqtt: CocoaMQTT?
     private var serialNumber: String?
     private var publishTopic: String?
+    private var isCloudConnection = false
     private let delegateHandler = DelegateHandler()
     private var lastPayload: PandaMQTTPayload?
 
@@ -42,7 +43,16 @@ public final class PandaMQTTService: MQTTServiceProtocol, @unchecked Sendable {
     }
 
     public func connect(ip: String, accessCode: String, serial: String) {
+        connect(host: ip, username: "bblp", password: accessCode, serial: serial, acceptsSelfSignedCertificate: true)
+    }
+
+    public func connectCloud(accessToken: String, userID: String, serial: String) {
+        connect(host: "us.mqtt.bambulab.com", username: "u_\(userID)", password: accessToken, serial: serial, acceptsSelfSignedCertificate: false)
+    }
+
+    private func connect(host: String, username: String, password: String, serial: String, acceptsSelfSignedCertificate: Bool) {
         disconnect()
+        isCloudConnection = !acceptsSelfSignedCertificate
 
         let hasSerial = !serial.isEmpty
         if hasSerial {
@@ -50,28 +60,32 @@ public final class PandaMQTTService: MQTTServiceProtocol, @unchecked Sendable {
             publishTopic = "device/\(serial)/request"
         }
 
-        appLog(.info, category: logCategory, "Connecting to \(ip):8883... serial: \(hasSerial ? "provided" : "auto-discover")")
+        appLog(.info, category: logCategory, "Connecting to \(host):8883... serial: \(hasSerial ? "provided" : "auto-discover")")
 
         let clientId = "PandaBeFree_\(Int(Date.now.timeIntervalSince1970))"
-        let client = CocoaMQTT(clientID: clientId, host: ip, port: 8883)
-        client.username = "bblp"
-        client.password = accessCode
+        let client = CocoaMQTT(clientID: clientId, host: host, port: 8883)
+        client.username = username
+        client.password = password
         client.enableSSL = true
         client.allowUntrustCACertificate = true
         client.keepAlive = 60
 
         // Disable hostname verification — the printer's self-signed cert CN
         // is the serial number, not the IP address
-        client.sslSettings = [
-            kCFStreamSSLPeerName as String: "" as NSString,
-        ]
+        if acceptsSelfSignedCertificate {
+            client.sslSettings = [
+                kCFStreamSSLPeerName as String: "" as NSString,
+            ]
+        }
 
         client.delegate = delegateHandler
 
         // Accept the printer's self-signed certificate (signed by "BBL CA")
-        client.didReceiveTrust = { _, _, completionHandler in
-            appLog(.info, category: logCategory, "Trust evaluation — accepting self-signed certificate")
-            completionHandler(true)
+        if acceptsSelfSignedCertificate {
+            client.didReceiveTrust = { _, _, completionHandler in
+                appLog(.info, category: logCategory, "Trust evaluation — accepting self-signed certificate")
+                completionHandler(true)
+            }
         }
 
         let reportTopic = hasSerial ? "device/\(serial)/report" : "device/+/report"
@@ -141,10 +155,20 @@ public final class PandaMQTTService: MQTTServiceProtocol, @unchecked Sendable {
         serialNumber = nil
         publishTopic = nil
         lastPayload = nil
+        isCloudConnection = false
         connectionState = .disconnected
     }
 
     public func sendCommand(_ command: PrinterCommand) {
+        let isReadOnlyRequest: Bool
+        switch command {
+        case .pushAll, .getVersion: isReadOnlyRequest = true
+        default: isReadOnlyRequest = false
+        }
+        if isCloudConnection, !isReadOnlyRequest {
+            appLog(.warning, category: logCategory, "Ignoring control command while using Cloud telemetry")
+            return
+        }
         guard let mqtt, let topic = publishTopic else { return }
         let data = command.payload()
         guard let jsonString = String(data: data, encoding: .utf8) else { return }

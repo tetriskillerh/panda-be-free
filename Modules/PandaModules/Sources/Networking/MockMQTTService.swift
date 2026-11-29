@@ -48,6 +48,11 @@ public final class MockMQTTService: MQTTServiceProtocol, @unchecked Sendable {
         }
     }
 
+    public func connectCloud(accessToken _: String, userID _: String, serial _: String) {
+        connectionState = .connected
+        stateContinuation?.yield(.connected)
+    }
+
     public func disconnect() {
         connectionState = .disconnected
         stateContinuation?.yield(.disconnected)

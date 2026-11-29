@@ -18,6 +18,22 @@ public struct BambuCloudSession: Codable, Sendable {
     public let username: String?
     public let token: String
     public let region: BambuCloudRegion
+
+    /// The Cloud MQTT broker authenticates with the account id from the JWT.
+    public var cloudUserID: String? {
+        let encodedPayload = token.split(separator: ".").dropFirst().first
+        guard let encodedPayload else { return nil }
+        var base64 = String(encodedPayload).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+        guard let data = Data(base64Encoded: base64),
+              let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        for key in ["uid", "userId", "user_id", "sub", "username"] {
+            if let value = values[key] as? String, !value.isEmpty { return value }
+            if let value = values[key] as? NSNumber { return value.stringValue }
+        }
+        return nil
+    }
 }
 
 public struct BambuCloudPrinter: Identifiable, Codable, Sendable {
