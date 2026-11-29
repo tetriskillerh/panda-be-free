@@ -88,7 +88,7 @@ public actor BambuCloudService {
         pendingEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         pendingRegion = region
 
-        let response: LoginResponse = try await post(
+        let response = try await postLoginResponse(
             path: "/user-service/user/login",
             body: LoginRequest(account: pendingEmail, password: password),
             region: region
@@ -111,7 +111,7 @@ public actor BambuCloudService {
 
     public func requestVerificationCode() async throws {
         guard !pendingEmail.isEmpty else { throw BambuCloudError.unexpectedResponse }
-        let _: EmptyResponse = try await post(
+        _ = try await postObject(
             path: "/user-service/user/sendemail/code",
             body: VerificationCodeRequest(email: pendingEmail, type: "codeLogin"),
             region: pendingRegion
@@ -119,7 +119,7 @@ public actor BambuCloudService {
     }
 
     public func completeVerificationCode(_ code: String) async throws -> BambuCloudSession {
-        let response: LoginResponse = try await post(
+        let response = try await postLoginResponse(
             path: "/user-service/user/login",
             body: VerificationLoginRequest(account: pendingEmail, code: code),
             region: pendingRegion
@@ -162,11 +162,22 @@ public actor BambuCloudService {
         return BambuCloudSession(email: email, username: username, token: token, region: region)
     }
 
-    private func post<Body: Encodable, Response: Decodable>(
+    private func postLoginResponse<Body: Encodable>(
         path: String,
         body: Body,
         region: BambuCloudRegion
-    ) async throws -> Response {
+    ) async throws -> LoginResponse {
+        try LoginResponse(object: await postObject(path: path, body: body, region: region))
+    }
+
+    /// Bambu returns a few slightly different response shapes depending on account
+    /// state and region. Parsing the small set of fields we need manually keeps a
+    /// harmless extra field or a `data` wrapper from blocking email verification.
+    private func postObject<Body: Encodable>(
+        path: String,
+        body: Body,
+        region: BambuCloudRegion
+    ) async throws -> [String: Any] {
         var request = URLRequest(url: region.apiBaseURL.appending(path: path))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -176,7 +187,10 @@ public actor BambuCloudService {
 
         let (data, response) = try await urlSession.data(for: request)
         try validate(response: response, data: data)
-        return try JSONDecoder().decode(Response.self, from: data)
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw BambuCloudError.unexpectedResponse
+        }
+        return object
     }
 
     private func validate(response: URLResponse, data: Data) throws {
@@ -236,6 +250,24 @@ public enum BambuCloudSessionStore {
 private struct LoginRequest: Encodable { let account: String; let password: String; let apiError = "" }
 private struct VerificationCodeRequest: Encodable { let email: String; let type: String }
 private struct VerificationLoginRequest: Encodable { let account: String; let code: String }
-private struct LoginResponse: Decodable { let accessToken: String?; let loginType: String?; let tfaKey: String? }
-private struct EmptyResponse: Decodable {}
+private struct LoginResponse {
+    let accessToken: String?
+    let loginType: String?
+    let tfaKey: String?
+
+    init(object: [String: Any]) throws {
+        let values = object["data"] as? [String: Any] ?? object
+        accessToken = values["accessToken"] as? String
+        loginType = values["loginType"] as? String
+        tfaKey = values["tfaKey"] as? String
+
+        // A non-JSON error is handled above. For JSON errors retain Bambu's
+        // message instead of surfacing an opaque Foundation decoding error.
+        if accessToken == nil, loginType == nil,
+           let message = values["message"] as? String,
+           !message.isEmpty, message.lowercased() != "success" {
+            throw BambuCloudError.server(message)
+        }
+    }
+}
 private struct BoundPrintersResponse: Decodable { let devices: [BambuCloudPrinter] }
