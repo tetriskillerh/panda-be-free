@@ -46,7 +46,10 @@ private final class CloudLoginModel {
                 try await self.loadPrinters()
                 self.step = .connected
             case .verificationCodeRequired:
-                try await self.cloud.requestVerificationCode()
+                // Bambu's password login response already triggers the email.  The
+                // code-mail endpoint is optional and can legitimately return an
+                // empty body, so waiting for it here used to keep this form from
+                // appearing even though the server had requested a code.
                 self.step = .verificationCode
             case .twoFactorCodeRequired:
                 self.step = .twoFactorCode
