@@ -156,7 +156,7 @@ struct CloudLoginView: View {
     }
 
     private var connectedSection: some View {
-        Section("Linked printers") {
+        Section {
             if model.printers.isEmpty {
                 Text("No printers found.").foregroundStyle(.secondary)
             }
@@ -176,6 +176,8 @@ struct CloudLoginView: View {
             }
 
             Button("Sign out", role: .destructive) { model.signOut() }
+        } header: {
+            Text("Linked printers")
         } footer: {
             Text("The access token is stored only in the iPhone Keychain. Your password is not stored.")
         }
