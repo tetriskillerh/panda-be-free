@@ -1,5 +1,6 @@
 import NavigatorUI
 import PandaLogger
+import Networking
 import SFSafeSymbols
 import SwiftUI
 
@@ -8,6 +9,7 @@ nonisolated enum MoreDestinations: NavigationDestination {
     case notifications
     case liveActivity
     case sessionLog
+    case cloudLogin
 
     var body: some View {
         switch self {
@@ -19,6 +21,8 @@ nonisolated enum MoreDestinations: NavigationDestination {
             LiveActivitySettingsView()
         case .sessionLog:
             SessionLogView()
+        case .cloudLogin:
+            CloudLoginView()
         }
     }
 }
@@ -38,6 +42,10 @@ struct MoreView: View {
 
                     NavigationLink(to: MoreDestinations.liveActivity) {
                         Label("Live Activity", systemSymbol: .timerCircleFill)
+                    }
+
+                    NavigationLink(to: MoreDestinations.cloudLogin) {
+                        Label("Bambu Cloud", systemSymbol: .cloudFill)
                     }
 
                     NavigationLink(to: MoreDestinations.sessionLog) {
