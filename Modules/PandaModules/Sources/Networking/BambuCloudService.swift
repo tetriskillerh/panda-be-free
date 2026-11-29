@@ -195,6 +195,7 @@ public enum BambuCloudSessionStore {
 
     public static func save(_ session: BambuCloudSession) throws {
         let data = try JSONEncoder().encode(session)
+        let query = makeQuery()
         SecItemDelete(query as CFDictionary)
         let status = SecItemAdd(query.merging([kSecValueData as String: data]) { _, new in new } as CFDictionary, nil)
         guard status == errSecSuccess else { throw KeychainError(status) }
@@ -202,6 +203,7 @@ public enum BambuCloudSessionStore {
 
     public static func load() throws -> BambuCloudSession? {
         var result: CFTypeRef?
+        let query = makeQuery()
         let status = SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { _, new in new } as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let data = result as? Data else { throw KeychainError(status) }
@@ -209,16 +211,20 @@ public enum BambuCloudSessionStore {
     }
 
     public static func clear() throws {
-        let status = SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(makeQuery() as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status) }
     }
 
-    private static let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: service,
-        kSecAttrAccount as String: account,
-        kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-    ]
+    /// A factory, rather than a shared dictionary, keeps Swift 6's strict
+    /// concurrency checking happy: `[String: Any]` is not Sendable.
+    private static func makeQuery() -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+    }
 
     private struct KeychainError: LocalizedError {
         let status: OSStatus
